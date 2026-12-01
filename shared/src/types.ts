@@ -40,7 +40,7 @@ export interface District {
     lat: number;
     lng: number;
   };
-  sampleCuisines: string[]; // ["Pizza & Şarap", "Sokak Lezzetleri", "Burger & Bira"]
+  sampleCuisines?: string[];
 }
 
 export interface RoomLocation {
@@ -80,6 +80,7 @@ export interface DuelState {
   timer?: NodeJS.Timeout;
   winnerId?: string;
   tieBroken?: boolean;
+  initiatorId?: string;
 }
 
 // Client -> Server Message Types
@@ -141,6 +142,7 @@ export type ServerMessage =
       startTime: number;
       durationMs: number;
       mode: 'online' | 'split';
+      initiatorId?: string;
     }
   | {
       type: 'DUEL_PROGRESS';

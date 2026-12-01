@@ -26,11 +26,12 @@ export class RoomManager {
   private repository: IRoomRepository;
   private clients: Map<WebSocket, ConnectedClient> = new Map();
   private disconnectTimeouts: Map<string, NodeJS.Timeout> = new Map();
-  private venueService: VenueService = new VenueService();
+  private venueService: VenueService;
   private cleanupInterval?: NodeJS.Timeout;
 
-  constructor(repository: IRoomRepository = new SqliteRoomRepository()) {
+  constructor(repository: IRoomRepository = new SqliteRoomRepository(), venueService?: VenueService) {
     this.repository = repository;
+    this.venueService = venueService || new VenueService();
 
     // Periodic cleanup of abandoned rooms (>24h TTL) every 30 minutes
     this.cleanupInterval = setInterval(() => {
@@ -338,6 +339,13 @@ export class RoomManager {
 
     participant.connected = false;
     participant.disconnectedAt = Date.now();
+
+    // Clear active duel timer immediately if someone disconnects mid-duel to prevent zombie match conclusion
+    if (room.status === 'duel' && room.duelState?.timer) {
+      clearTimeout(room.duelState.timer);
+      room.duelState.timer = undefined;
+    }
+
     this.repository.save(room);
     const reconnectWindowMs = 30000;
 
@@ -357,18 +365,42 @@ export class RoomManager {
         const currentPart = currentRoom.participants[userId];
         if (currentPart && !currentPart.connected) {
           delete currentRoom.participants[userId];
+
+          // Clear active duel timer and reset duelState on permanent disconnect
+          if (currentRoom.duelState?.timer) {
+            clearTimeout(currentRoom.duelState.timer);
+            currentRoom.duelState.timer = undefined;
+          }
+          if (currentRoom.status === 'duel') {
+            currentRoom.status = 'waiting';
+            delete currentRoom.duelState;
+          }
+
           if (currentRoom.peerId === userId) {
             delete currentRoom.peerId;
             currentRoom.status = 'waiting';
           }
+          if (currentRoom.hostId === userId) {
+            const remaining = Object.keys(currentRoom.participants);
+            if (remaining.length > 0) {
+              currentRoom.hostId = remaining[0];
+              if (currentRoom.participants[remaining[0]]) {
+                currentRoom.participants[remaining[0]].role = 'host';
+              }
+              delete currentRoom.peerId;
+              currentRoom.status = 'waiting';
+            }
+          }
+
           // If all left, purge room
           if (Object.keys(currentRoom.participants).length === 0) {
-            if (currentRoom.duelState?.timer) {
-              clearTimeout(currentRoom.duelState.timer);
-            }
             this.repository.delete(roomCode);
           } else {
             this.repository.save(currentRoom);
+            this.broadcastToRoom(roomCode, {
+              type: 'ROOM_STATE',
+              room: currentRoom,
+            });
           }
         }
       }
@@ -607,7 +639,10 @@ export class RoomManager {
 
     const participantIds = Object.keys(room.participants);
     const { duelState, startTime, durationMs, totalWaitMs } = duelEngine.initializeDuel(mode, participantIds);
-    room.duelState = duelState;
+    room.duelState = {
+      ...duelState,
+      initiatorId: client.userId,
+    };
     this.repository.save(room);
 
     this.broadcastToRoom(room.code, {
@@ -615,6 +650,7 @@ export class RoomManager {
       startTime,
       durationMs,
       mode,
+      initiatorId: client.userId,
     });
 
     room.duelState.timer = setTimeout(() => {
@@ -626,6 +662,8 @@ export class RoomManager {
 
   // Record incoming cumulative taps with timing boundary check and anti-cheat clamp (DUEL-02, T-04-02, T-04-03)
   public recordDuelTap(ws: WebSocket, cumulativeTaps: number): void {
+    if (!Number.isFinite(cumulativeTaps) || cumulativeTaps < 0) return;
+
     const client = this.clients.get(ws);
     if (!client) return;
 
