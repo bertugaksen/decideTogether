@@ -96,7 +96,8 @@ export function classifyCuisineText(category?: string, name?: string): CuisineCa
     text.includes('makarna') ||
     text.includes('pasta') ||
     text.includes('italy') ||
-    text.includes('ital') ||
+    text.includes('italyan') ||
+    text.includes('italian') ||
     text.includes('say cheese') ||
     text.includes('spaghetti') ||
     text.includes('lasagna')

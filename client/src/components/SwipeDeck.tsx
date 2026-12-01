@@ -75,6 +75,10 @@ export const SwipeDeck: React.FC<SwipeDeckProps> = ({
     [currentIndex, isTransitioning, venues.length]
   );
 
+  const handleSwipeStart = useCallback(() => {
+    setIsTransitioning(true);
+  }, []);
+
   const handleSwipeComplete = useCallback(
     (direction: 'like' | 'pass') => {
       if (currentIndex >= venues.length) return;
@@ -211,6 +215,7 @@ export const SwipeDeck: React.FC<SwipeDeckProps> = ({
                 venue={currentCard}
                 isTop={true}
                 triggerSwipe={triggerSwipe}
+                onSwipeStart={handleSwipeStart}
                 onSwipe={handleSwipeComplete}
               />
             )}

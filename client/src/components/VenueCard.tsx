@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, useAnimationControls, useMotionValue, useTransform } from 'framer-motion';
 import { Star, MapPin } from 'lucide-react';
 import { Venue, getSmartFoodPhoto } from '../types.js';
@@ -6,6 +6,7 @@ import { Venue, getSmartFoodPhoto } from '../types.js';
 interface VenueCardProps {
   venue: Venue;
   onSwipe: (direction: 'like' | 'pass') => void;
+  onSwipeStart?: () => void;
   isTop: boolean;
   triggerSwipe?: 'like' | 'pass' | null;
 }
@@ -101,12 +102,21 @@ const CardBody: React.FC<{ venue: Venue }> = ({ venue }) => {
 export const VenueCard: React.FC<VenueCardProps> = ({
   venue,
   onSwipe,
+  onSwipeStart,
   isTop,
   triggerSwipe,
 }) => {
   const x = useMotionValue(0);
   const controls = useAnimationControls();
   const [isFlying, setIsFlying] = useState(false);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Smooth tilt rotation proportional to horizontal drag distance (val * 0.05, 5deg per 100px)
   const rotate = useTransform(x, (val) => val * 0.05);
@@ -118,21 +128,22 @@ export const VenueCard: React.FC<VenueCardProps> = ({
   const flyAway = async (direction: 'like' | 'pass', velocityX: number = 0) => {
     if (isFlying) return;
     setIsFlying(true);
+    onSwipeStart?.();
 
     const targetX =
       direction === 'like'
         ? Math.max(velocityX * 0.6, 900)
         : Math.min(velocityX * 0.6, -900);
-    const targetRotate = direction === 'like' ? 24 : -24;
 
     await controls.start({
       x: targetX,
-      rotate: targetRotate,
       opacity: 0,
       transition: { duration: 0.22, ease: [0.32, 0.72, 0, 1] },
     });
 
-    onSwipe(direction);
+    if (isMountedRef.current) {
+      onSwipe(direction);
+    }
   };
 
   // Trigger flight on programmatic button click (Like / Pass buttons in SwipeDeck)
@@ -145,7 +156,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({
   // When card transitions from underneath to top card, spring it into view (Tinder deck pop)
   useEffect(() => {
     if (isTop) {
-      controls.set({ scale: 0.95, y: 12, opacity: 0.85, x: 0, rotate: 0 });
+      controls.set({ scale: 0.95, y: 12, opacity: 0.85, x: 0 });
       controls.start({
         scale: 1,
         y: 0,
@@ -172,7 +183,6 @@ export const VenueCard: React.FC<VenueCardProps> = ({
       // User didn't cross threshold - spring smoothly back to center
       controls.start({
         x: 0,
-        rotate: 0,
         transition: { type: 'spring', stiffness: 350, damping: 22 },
       });
     }

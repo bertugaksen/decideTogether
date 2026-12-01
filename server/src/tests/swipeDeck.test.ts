@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RoomManager } from '../roomManager.js';
+import { MemoryRoomRepository } from '../repositories/memoryRoomRepository.js';
 import { WebSocket } from 'ws';
 import { Room, Venue } from '../types.js';
 
@@ -17,7 +18,7 @@ function createMockSocket() {
 }
 
 test('startSwiping - changes room status to swiping when 2 participants are connected', async () => {
-  const manager = new RoomManager();
+  const manager = new RoomManager(new MemoryRoomRepository());
   const hostMock = createMockSocket();
   const peerMock = createMockSocket();
 
@@ -38,7 +39,7 @@ test('startSwiping - changes room status to swiping when 2 participants are conn
 });
 
 test('startSwiping - rejects swiping when only 1 participant is connected', async () => {
-  const manager = new RoomManager();
+  const manager = new RoomManager(new MemoryRoomRepository());
   const hostMock = createMockSocket();
 
   const { room } = await manager.createRoom(hostMock.ws, 'Host User');
@@ -54,7 +55,7 @@ test('startSwiping - rejects swiping when only 1 participant is connected', asyn
 });
 
 test('recordSwipe - detects mutual like and broadcasts MATCH immediately (<100ms)', async () => {
-  const manager = new RoomManager();
+  const manager = new RoomManager(new MemoryRoomRepository());
   const hostMock = createMockSocket();
   const peerMock = createMockSocket();
 
@@ -87,7 +88,7 @@ test('recordSwipe - detects mutual like and broadcasts MATCH immediately (<100ms
 });
 
 test('recordSwipe - different votes do not trigger match', async () => {
-  const manager = new RoomManager();
+  const manager = new RoomManager(new MemoryRoomRepository());
   const hostMock = createMockSocket();
   const peerMock = createMockSocket();
 
@@ -106,7 +107,7 @@ test('recordSwipe - different votes do not trigger match', async () => {
 });
 
 test('recordSwipe - relays partner progress to peer without disclosing vote (T-03-05)', async () => {
-  const manager = new RoomManager();
+  const manager = new RoomManager(new MemoryRoomRepository());
   const hostMock = createMockSocket();
   const peerMock = createMockSocket();
 
@@ -133,7 +134,7 @@ test('recordSwipe - relays partner progress to peer without disclosing vote (T-0
 });
 
 test('recordSwipe - transitions to duel upon deck exhaustion without match', async () => {
-  const manager = new RoomManager();
+  const manager = new RoomManager(new MemoryRoomRepository());
   const hostMock = createMockSocket();
   const peerMock = createMockSocket();
 
@@ -167,7 +168,7 @@ test('recordSwipe - transitions to duel upon deck exhaustion without match', asy
 });
 
 test('recordSwipe - ignores votes if room status is not swiping', async () => {
-  const manager = new RoomManager();
+  const manager = new RoomManager(new MemoryRoomRepository());
   const hostMock = createMockSocket();
   const { room } = await manager.createRoom(hostMock.ws, 'Host');
 
@@ -178,7 +179,7 @@ test('recordSwipe - ignores votes if room status is not swiping', async () => {
 });
 
 test('recordSwipe - ignores votes for unknown venue IDs (T-03-03)', async () => {
-  const manager = new RoomManager();
+  const manager = new RoomManager(new MemoryRoomRepository());
   const hostMock = createMockSocket();
   const peerMock = createMockSocket();
 

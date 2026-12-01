@@ -7,8 +7,14 @@ import {
   mapPriceLevel,
   categorizeVenue,
   balanceDeckDiversity,
+  fetchGooglePlacesNearby,
 } from '../services/venueService.js';
-import { cleanTurkishVenueName } from '@decidetogether/shared';
+import {
+  cleanTurkishVenueName,
+  classifyCuisineText,
+  getSmartFoodPhoto,
+  CATEGORY_FOOD_PHOTOS,
+} from '@decidetogether/shared';
 import { MOCK_DISTRICTS, MOCK_VENUES } from '../services/mockVenues.js';
 
 test('isValidCoordinate - validates lat and lng ranges strictly (T-02-04)', () => {
@@ -137,6 +143,84 @@ test('cleanTurkishVenueName - normalizes all-caps and ASCII typos to proper Turk
   assert.strictEqual(cleanTurkishVenueName("McDonald's Adana Galleria"), "McDonald's Adana Galleria");
   assert.strictEqual(cleanTurkishVenueName('KFC Kadıköy'), 'KFC Kadıköy');
   assert.strictEqual(cleanTurkishVenueName('ASUMAN ÇİKOLATA VE KAHVE'), 'Asuman Çikolata ve Kahve');
+});
+
+test('classifyCuisineText & getSmartFoodPhoto - maps categories deterministically and avoids false ital match', () => {
+  assert.strictEqual(classifyCuisineText('Fırın', 'Börekçi Rıza'), 'cafe_tatli');
+  assert.strictEqual(classifyCuisineText('Fast food lokantası', "McDonald's Adana"), 'burger_fast');
+  assert.strictEqual(classifyCuisineText('İtalyan Restoranı', 'Moda Pizza'), 'pizza_italyan');
+  assert.strictEqual(classifyCuisineText('Kebap Restoranı', 'Yeşil Kapı Kebap'), 'kebap_et');
+  // Must not false-match "ital" inside "dijital" or "vital"
+  assert.strictEqual(classifyCuisineText('Restoran', 'Dijital Mutfak'), 'dunya_diger');
+  assert.strictEqual(classifyCuisineText('Restoran', 'Vital Bowl'), 'dunya_diger');
+
+  const photoA1 = getSmartFoodPhoto('Fırın', 'Börekçi Rıza', 'place_1');
+  const photoA2 = getSmartFoodPhoto('Fırın', 'Börekçi Rıza', 'place_1');
+  assert.strictEqual(photoA1, photoA2);
+  assert.ok(CATEGORY_FOOD_PHOTOS.cafe_tatli.includes(photoA1));
+
+  const burgerPhoto = getSmartFoodPhoto('Fast food', "McDonald's", 'place_2');
+  assert.ok(CATEGORY_FOOD_PHOTOS.burger_fast.includes(burgerPhoto));
+});
+
+test('balanceDeckDiversity - excludes AVM, supermarket, and non-food venues', () => {
+  const mixed = [
+    { id: '1', name: 'Çetinkaya', category: 'Alışveriş merkezi', rating: 3.9, reviewCount: 7900, priceLevel: 2 as const, address: 'X', location: { lat: 0, lng: 0 }, photoUrl: 'x' },
+    { id: '2', name: 'Börekçi Rıza', category: 'Fırın', rating: 4.2, reviewCount: 2800, priceLevel: 1 as const, address: 'X', location: { lat: 0, lng: 0 }, photoUrl: 'x' },
+    { id: '3', name: 'Migros', category: 'Süpermarket', rating: 4.0, reviewCount: 500, priceLevel: 2 as const, address: 'X', location: { lat: 0, lng: 0 }, photoUrl: 'x' },
+    { id: '4', name: 'Yeşil Kapı Kebap', category: 'Kebap Restoranı', rating: 4.7, reviewCount: 6200, priceLevel: 2 as const, address: 'X', location: { lat: 0, lng: 0 }, photoUrl: 'x' },
+  ];
+
+  const balanced = balanceDeckDiversity(mixed, 10);
+  assert.strictEqual(balanced.length, 2);
+  assert.ok(balanced.every((v) => v.name !== 'Çetinkaya' && v.name !== 'Migros'));
+});
+
+test('fetchGooglePlacesNearby - requests places.primaryType in field mask and filters non-food primary types', async () => {
+  const originalFetch = globalThis.fetch;
+  let capturedFieldMask = '';
+
+  globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const headers = (init?.headers || {}) as Record<string, string>;
+    capturedFieldMask = headers['X-Goog-FieldMask'] || '';
+    return new Response(
+      JSON.stringify({
+        places: [
+          {
+            id: 'dept_1',
+            displayName: { text: 'Çetinkaya' },
+            primaryType: 'department_store',
+            primaryTypeDisplayName: { text: 'Department Store' },
+            formattedAddress: 'Seyhan, Adana',
+            location: { latitude: 36.99, longitude: 35.32 },
+            rating: 3.9,
+            userRatingCount: 7900,
+          },
+          {
+            id: 'bakery_1',
+            displayName: { text: 'Börekçi Rıza' },
+            primaryType: 'bakery',
+            primaryTypeDisplayName: { text: 'Bakery' },
+            formattedAddress: 'Seyhan, Adana',
+            location: { latitude: 36.991, longitude: 35.321 },
+            rating: 4.2,
+            userRatingCount: 2800,
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const venues = await fetchGooglePlacesNearby(36.99, 35.32, 'fake-api-key');
+    assert.ok(capturedFieldMask.split(',').includes('places.primaryType'));
+    assert.strictEqual(venues.length, 1);
+    assert.strictEqual(venues[0].name, 'Börekçi Rıza');
+    assert.ok(CATEGORY_FOOD_PHOTOS.cafe_tatli.includes(venues[0].photoUrl));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 
